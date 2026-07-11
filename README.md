@@ -3,27 +3,27 @@
 An AI-powered CSV importer that accepts leads exported in **any column layout** (Facebook Lead Ads, Google Ads, Excel sheets, real estate CRMs, manual spreadsheets, etc.) and intelligently maps them into the GrowEasy CRM schema using an LLM.
 
 ## Live Demo
-- **App:** [https://groweasy-csv-importer-mocha.vercel.app/]
-- **Repo:** [https://github.com/imSandeep-dev/groweasy-csv-importer.git]
+- **App:** https://groweasy-csv-importer-mocha.vercel.app/
+- **Repo:** https://github.com/imSandeep-dev/groweasy-csv-importer
 
 ## Tech Stack
 - **Frontend + Backend:** Next.js 14 (App Router), TypeScript, Tailwind CSS, shadcn/ui
 - **CSV Parsing:** PapaParse
 - **Upload UX:** react-dropzone (drag & drop + file picker)
-- **AI Extraction:** OpenRouter API (`openrouter/free`) — OpenAI-compatible chat completions endpoint
+- **AI Extraction:** OpenRouter API — OpenAI-compatible chat completions endpoint
 - **Deployment:** Vercel
 
 ## How It Works
 1. **Upload** — user drags/drops or picks a CSV file. Parsed client-side with PapaParse; no server call yet.
 2. **Preview** — raw rows are rendered in a scrollable, sticky-header table exactly as parsed, so the user can sanity-check the file before committing any AI calls.
-3. **Confirm Import** — only on explicit confirmation does the frontend POST the parsed rows to `/api/extract`.
-4. **AI Extraction** — the backend batches rows (15 rows/batch, sequential to respect free-tier rate limits) and sends each batch to the LLM with a strict system prompt enforcing:
+3. **Confirm Import** — only on explicit confirmation does the frontend call the backend API.
+4. **AI Extraction** — the backend batches rows (25 rows/batch, processed with limited concurrency to balance speed against free-tier rate limits) and sends each batch to the LLM with a strict system prompt enforcing:
    - The exact GrowEasy CRM field schema
    - Enum-only values for `crm_status` and `data_source` (empty string if no confident match — never a guessed/invented value)
    - Merging of secondary emails/phone numbers into `crm_note`
    - Skipping any row with neither a valid email nor phone number
    - Escaped newlines so every record stays a single valid CSV/JSON row
-5. **Result** — backend returns structured JSON (`imported`, `skipped`, totals); frontend renders both in responsive tables, with skip reasons shown for transparency.
+5. **Result** — backend returns structured JSON (`imported`, `skipped`, totals); frontend renders both in responsive tables, with skip reasons shown for transparency, plus a CSV export of the final imported records.
 
 ## AI Prompt Design Notes
 The prompt does **not** rely on column-name matching. It asks the model to infer field meaning from both header text and value shape (e.g. a column of 10-digit numeric strings is a phone number regardless of its header), since real-world exports use wildly inconsistent naming. Enum fields (`crm_status`, `data_source`) are constrained with an explicit "never invent, default to empty string" rule to avoid hallucinated categorizations — this was prioritized over recall, since a wrong CRM status is worse than a missing one.
@@ -33,11 +33,12 @@ The prompt does **not** rely on column-name matching. It asks the model to infer
 - Failed batches degrade gracefully: rows in that batch are marked as skipped with a clear reason, rather than failing the whole import
 - Server-side validation re-checks every returned enum value against the allowed list — if the model ever returns an out-of-list value, it's coerced to `""` rather than passed through
 - Row count capped per upload to keep processing within serverless function time limits
+- Real-time per-batch progress indicator during AI processing
 
 ## Running Locally
 
 ```bash
-git clone <YOUR_GITHUB_REPO_URL_HERE>
+git clone https://github.com/imSandeep-dev/groweasy-csv-importer.git
 cd groweasy-csv-importer
 npm install
 ```
