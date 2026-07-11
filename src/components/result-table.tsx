@@ -6,8 +6,11 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import Papa from "papaparse";
+import { Download } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import type { ExtractResponse } from "@/types/lead";
+import { Button } from "./ui/button";
 
 const COLUMNS: (keyof ExtractResponse["imported"][number])[] = [
   "created_at",
@@ -28,12 +31,26 @@ const COLUMNS: (keyof ExtractResponse["imported"][number])[] = [
 ];
 
 export function ResultTable({ result }: { result: ExtractResponse }) {
+    const downloadCsv = () => {
+        const csv = Papa.unparse(result.imported);
+        const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = "groweasy_crm_leads.csv";
+        a.click();
+        URL.revokeObjectURL(url);
+    };
   return (
     <div className="space-y-6">
       <div>
-        <h2 className="mb-2 text-sm font-medium">
-          Imported Records ({result.totalImported})
-        </h2>
+        <div className="flex items-center justify-between">
+            <h2 className="text-sm font-medium">Imported Records ({result.totalImported})</h2>
+            <Button variant="outline" size="sm" onClick={downloadCsv}>
+                <Download className="mr-1.5 h-3.5 w-3.5" />
+                Download CSV
+            </Button>
+        </div>
         <div className="max-h-112.5 overflow-auto rounded-lg border">
           <Table>
             <TableHeader className="sticky top-0 z-10 bg-zinc-100 dark:bg-zinc-900">

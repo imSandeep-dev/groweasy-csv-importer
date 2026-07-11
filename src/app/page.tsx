@@ -1,5 +1,7 @@
 "use client";
 
+import { chunk } from "@/lib/chunk";
+import type { CrmLead } from "@/types/lead";
 import { useState, useCallback } from "react";
 import Papa from "papaparse";
 import { CsvUploader } from "../components/csv-uploader";
@@ -18,9 +20,13 @@ export default function Home() {
   const [result, setResult] = useState<ExtractResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [progress, setProgress] = useState(0);
+  const [currentBatch, setCurrentBatch] = useState(0);
+  const [totalBatches, setTotalBatches] = useState(0);
+  const [fileName, setFileName] = useState<string>("");
 
   const handleFile = useCallback((file: File) => {
     setError(null);
+    setFileName(file.name);
     Papa.parse<RawRow>(file, {
       header: true,
       skipEmptyLines: true,
@@ -30,6 +36,10 @@ export default function Home() {
           return;
         }
 
+        if (!file.name.toLowerCase().endsWith(".csv")) {
+          setError("Please upload a valid .csv file.");
+          return;
+        }
         if (res.data.length > 200) {
           setError("This demo supports up to 200 rows at a time. Please split larger files.");
           return;
@@ -44,24 +54,41 @@ export default function Home() {
   }, []);
 
   const handleConfirm = async () => {
-    setStep("processing");
-    setError(null);
-    setProgress(10);
-    try {
-      const res = await fetch("/api/extract", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ rows }),
-      });
-      setProgress(80);
-    
-      if (!res.ok) {
-        const body = await res.json().catch(() => ({}));
-        throw new Error(body.error || "Extraction failed on the server.");
+  setStep("processing");
+  setError(null);
+  setProgress(0);
+  try {
+    const batches = chunk(rows, 25); // bigger batches = fewer round trips
+    let imported: CrmLead[] = [];
+    let skipped: { row: RawRow; reason: string }[] = [];
+    let completed = 0;
+    const CONCURRENCY = 2; // safe under OpenRouter's 20 req/min free limit
+
+    for (let i = 0; i < batches.length; i += CONCURRENCY) {
+      const slice = batches.slice(i, i + CONCURRENCY);
+      const results = await Promise.all(
+        slice.map(async (batch) => {
+          const res = await fetch("/api/extract-batch", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ rows: batch }),
+          });
+          if (!res.ok) {
+            const body = await res.json().catch(() => ({}));
+            throw new Error(body.error || "A batch failed to process.");
+          }
+          return res.json();
+        })
+      );
+      for (const data of results) {
+        imported = imported.concat(data.leads ?? []);
+        skipped = skipped.concat(data.skipped ?? []);
       }
-      const data: ExtractResponse = await res.json();
-      setResult(data);
-      setProgress(100);
+      completed += slice.length;
+      setProgress(Math.round((completed / batches.length) * 100));
+    }
+
+      setResult({ imported, skipped, totalImported: imported.length, totalSkipped: skipped.length });
       setStep("result");
     } catch (e) {
       setError(e instanceof Error ? e.message : "Something went wrong.");
@@ -76,6 +103,9 @@ export default function Home() {
     setResult(null);
     setError(null);
     setProgress(0);
+    setCurrentBatch(0);
+    setTotalBatches(0);
+    setFileName("");
   };
 
   return (
@@ -111,13 +141,18 @@ export default function Home() {
                 <Button onClick={handleConfirm}>Confirm Import</Button>
               </div>
             </div>
+            <p className="text-xs text-muted-foreground">{fileName} · {rows.length} rows</p>
             <RawPreviewTable headers={headers} rows={rows} />
           </div>
         )}
 
         {step === "processing" && (
           <div className="space-y-3 py-10 text-center">
-            <p className="text-sm font-medium">Processing with AI…</p>
+            <p className="text-sm font-medium">
+              {totalBatches > 0
+                ? `Processing batch ${currentBatch} of ${totalBatches}…`
+                : "Processing…"}
+            </p>
             <Progress value={progress} className="mx-auto max-w-md" />
           </div>
         )}
